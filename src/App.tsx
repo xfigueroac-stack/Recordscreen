@@ -56,11 +56,23 @@ export default function App() {
   // Fetch server transcode capabilities on boot
   useEffect(() => {
     let active = true;
-    fetch('/api/capabilities')
-      .then((res) => (res.ok ? res.json() : null))
+    fetch('./api/capabilities')
+      .then(async (res) => {
+        if (!res.ok) return null;
+        const ct = res.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) return null;
+        return (await res.json()) as ServerCapabilities;
+      })
       .then((data: ServerCapabilities | null) => {
-        if (active && data && Array.isArray(data.formats)) {
+        if (!active) return;
+        if (data && Array.isArray(data.formats)) {
           setCapabilities(data);
+        } else {
+          setCapabilities({
+            serverTranscode: false,
+            formats: ['webm'],
+            maxUploadBytes: 0,
+          });
         }
       })
       .catch(() => {

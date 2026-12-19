@@ -61,6 +61,16 @@ export function RecordingsView({
     setExportSuccess(null);
   }, [activeRecording?.id, exportFormat]);
 
+  useEffect(() => {
+    if (
+      activeRecording &&
+      !capabilities.serverTranscode &&
+      !capabilities.formats.includes(exportFormat)
+    ) {
+      setExportFormat(activeRecording.nativeExt);
+    }
+  }, [activeRecording, capabilities.formats, capabilities.serverTranscode, exportFormat]);
+
   if (recordings.length === 0) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center px-6 text-center">
@@ -123,7 +133,7 @@ export function RecordingsView({
         gifWidth: String(gifWidth),
       });
 
-      const response = await fetch(`/api/convert?${params.toString()}`, {
+      const response = await fetch(`./api/convert?${params.toString()}`, {
         method: 'POST',
         headers: {
           'Content-Type': activeRecording.mimeType || 'application/octet-stream',
@@ -272,7 +282,9 @@ export function RecordingsView({
               <div className="space-y-1">
                 <h3 className="text-sm font-semibold text-[#F1F5F9]">Exportar video</h3>
                 <p className="text-xs text-[#94A3B8]">
-                  Convierte y descarga directamente en el formato que necesites.
+                  {capabilities.serverTranscode
+                    ? 'Convierte y descarga directamente en el formato que necesites.'
+                    : `En este alojamiento estático se descarga directamente en el formato nativo del navegador (${activeRecording.nativeExt.toUpperCase()}). Para convertir a MP4/MOV/MKV/AVI/GIF ejecuta el servidor incluido.`}
                 </p>
               </div>
 
