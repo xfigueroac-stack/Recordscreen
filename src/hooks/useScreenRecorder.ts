@@ -240,7 +240,7 @@ export function useScreenRecorder({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const rafRef = useRef<number>(0);
-  const bgTimerRef = useRef<number | null>(null);
+  const stopBgWorkerRef = useRef<(() => void) | null>(null);
   const countdownTimerRef = useRef<number | null>(null);
 
   const timerStartRef = useRef<number>(0);
@@ -754,9 +754,9 @@ export function useScreenRecorder({
       cancelAnimationFrame(rafRef.current);
       rafRef.current = 0;
     }
-    if (bgTimerRef.current !== null) {
-      window.clearInterval(bgTimerRef.current);
-      bgTimerRef.current = null;
+    if (stopBgWorkerRef.current) {
+      stopBgWorkerRef.current();
+      stopBgWorkerRef.current = null;
     }
   }, []);
 
@@ -769,15 +769,68 @@ export function useScreenRecorder({
       };
       rafRef.current = requestAnimationFrame(loop);
 
+      // Dedicated Web Worker timer avoids Chrome/Edge throttling setInterval to 1fps in background tabs
       const intervalMs = Math.max(16, Math.round(1000 / fps));
-      bgTimerRef.current = window.setInterval(() => {
-        if (document.hidden) {
-          drawFrame();
-        }
-      }, intervalMs);
+      const workerCode = `
+        let id = null;
+        self.onmessage = function(e) {
+          if (e.data && e.data.cmd === 'start') {
+            if (id) clearInterval(id);
+            id = setInterval(function() { self.postMessage('tick'); }, e.data.interval);
+          } else if (e.data && e.data.cmd === 'stop') {
+            if (id) { clearInterval(id); id = null; }
+          }
+        };
+      `;
+
+      try {
+        const blob = new Blob([workerCode], { type: 'application/javascript' });
+        const url = URL.createObjectURL(blob);
+        const worker = new Worker(url);
+        worker.onmessage = () => {
+          if (document.hidden) {
+            // Re-ensure hidden media elements never pause during tab switches
+            if (screenVideoRef.current && screenVideoRef.current.paused && screenVideoRef.current.srcObject) {
+              void screenVideoRef.current.play().catch(() => {});
+            }
+            if (cameraVideoRef.current && cameraVideoRef.current.paused && cameraVideoRef.current.srcObject) {
+              void cameraVideoRef.current.play().catch(() => {});
+            }
+            drawFrame();
+          }
+        };
+        worker.postMessage({ cmd: 'start', interval: intervalMs });
+        stopBgWorkerRef.current = () => {
+          try { worker.postMessage({ cmd: 'stop' }); } catch { /* noop */ }
+          worker.terminate();
+          URL.revokeObjectURL(url);
+        };
+      } catch {
+        const id = window.setInterval(() => {
+          if (document.hidden) drawFrame();
+        }, intervalMs);
+        stopBgWorkerRef.current = () => window.clearInterval(id);
+      }
     },
     [drawFrame, stopRenderLoop]
   );
+
+  // Immediately kick media playback & redraw when switching back/away from tabs
+  useEffect(() => {
+    const onVisibility = () => {
+      if (screenVideoRef.current?.srcObject) {
+        void screenVideoRef.current.play().catch(() => {});
+      }
+      if (cameraVideoRef.current?.srcObject) {
+        void cameraVideoRef.current.play().catch(() => {});
+      }
+      if (recorderRef.current && recorderRef.current.state === 'recording') {
+        drawFrame();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [drawFrame]);
 
   // Elapsed timer loop while recording
   useEffect(() => {

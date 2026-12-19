@@ -14,6 +14,7 @@ import { loadStudioPreferences, saveStudioPreferences } from './utils/storage';
 import { useMediaDevices } from './hooks/useMediaDevices';
 import { useAudioMixer } from './hooks/useAudioMixer';
 import { useScreenRecorder } from './hooks/useScreenRecorder';
+import { useFloatingCamera } from './hooks/useFloatingCamera';
 import { TopBar } from './components/TopBar';
 import { StagePreview } from './components/StagePreview';
 import { TransportBar } from './components/TransportBar';
@@ -112,6 +113,72 @@ export default function App() {
 
   getMixedTrackRef.current = mixer.getMixedAudioTrack;
   resumeAudioRef.current = mixer.resumeContext;
+
+  const floatingCamera = useFloatingCamera({
+    cameraStream: recorder.cameraStream,
+    cameraConfig,
+    recordingState: recorder.recordingState,
+    elapsedMs: recorder.elapsedMs,
+    onTogglePause: recorder.togglePause,
+    onStopRecording: recorder.stopRecording,
+  });
+
+  const autoOpenedFloatingRef = useRef(false);
+  const wasRecordingActiveRef = useRef(false);
+
+  // Close auto-opened floating window cleanly ONLY after an active recording finishes
+  useEffect(() => {
+    if (recorder.recordingState !== 'idle') {
+      wasRecordingActiveRef.current = true;
+      return;
+    }
+    if (wasRecordingActiveRef.current) {
+      wasRecordingActiveRef.current = false;
+      if (autoOpenedFloatingRef.current) {
+        autoOpenedFloatingRef.current = false;
+        void floatingCamera.closeFloatingCamera();
+      }
+    }
+  }, [floatingCamera.closeFloatingCamera, recorder.recordingState]);
+
+  // Warn before accidentally closing the tab mid-recording
+  useEffect(() => {
+    if (recorder.recordingState !== 'recording' && recorder.recordingState !== 'paused') return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [recorder.recordingState]);
+
+  const handleStartRecording = useCallback(async () => {
+    // Open floating PiP synchronously inside the click gesture when screen is already shared
+    if (
+      cameraConfig.enabled &&
+      cameraConfig.floatingOnRecord &&
+      recorder.cameraStream &&
+      !floatingCamera.isFloatingOpen &&
+      recorder.screenStream
+    ) {
+      const opened = await floatingCamera.openFloatingCamera();
+      if (opened) autoOpenedFloatingRef.current = true;
+    }
+
+    await recorder.startRecording();
+
+    // If screen wasn't shared yet, attempt opening floating camera after screen selection
+    if (
+      cameraConfig.enabled &&
+      cameraConfig.floatingOnRecord &&
+      recorder.cameraStream &&
+      !floatingCamera.isFloatingOpen &&
+      !autoOpenedFloatingRef.current
+    ) {
+      const opened = await floatingCamera.openFloatingCamera();
+      if (opened) autoOpenedFloatingRef.current = true;
+    }
+  }, [cameraConfig.enabled, cameraConfig.floatingOnRecord, floatingCamera, recorder]);
 
   const updateSource = useCallback((patch: Partial<SourceConfig>) => {
     setSourceConfig((prev) => ({ ...prev, ...patch }));
@@ -272,14 +339,16 @@ export default function App() {
               elapsedMs={recorder.elapsedMs}
               hasScreenStream={Boolean(recorder.screenStream)}
               cameraEnabled={cameraConfig.enabled}
+              isFloatingOpen={floatingCamera.isFloatingOpen}
               micEnabled={audioConfig.micEnabled}
               systemAudioEnabled={audioConfig.systemEnabled}
               hasSystemAudioTrack={mixer.hasSystemAudioTrack}
-              onStartRecording={() => void recorder.startRecording()}
+              onStartRecording={() => void handleStartRecording()}
               onTogglePause={recorder.togglePause}
               onStopRecording={recorder.stopRecording}
               onShareScreen={() => void handleShareScreen()}
               onToggleCamera={() => updateCamera({ enabled: !cameraConfig.enabled })}
+              onToggleFloatingCamera={() => void floatingCamera.toggleFloatingCamera()}
               onToggleMic={() => updateAudio({ micEnabled: !audioConfig.micEnabled })}
               onToggleSystemAudio={() => updateAudio({ systemEnabled: !audioConfig.systemEnabled })}
             />
@@ -339,8 +408,11 @@ export default function App() {
                   cameras={cameras}
                   cameraStatus={recorder.cameraStatus}
                   cameraError={recorder.cameraError}
+                  isFloatingOpen={floatingCamera.isFloatingOpen}
+                  floatingError={floatingCamera.floatingError}
                   onChange={updateCamera}
                   onRetryCamera={() => void recorder.retryCamera()}
+                  onToggleFloatingCamera={() => void floatingCamera.toggleFloatingCamera()}
                 />
               )}
 

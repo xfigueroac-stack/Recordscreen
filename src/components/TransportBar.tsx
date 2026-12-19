@@ -10,6 +10,7 @@ import {
   Volume2,
   VolumeX,
   Monitor,
+  PictureInPicture2,
 } from 'lucide-react';
 import type { RecordingState } from '../types/studio';
 import { formatDuration } from '../utils/formatters';
@@ -19,6 +20,7 @@ interface TransportBarProps {
   elapsedMs: number;
   hasScreenStream: boolean;
   cameraEnabled: boolean;
+  isFloatingOpen: boolean;
   micEnabled: boolean;
   systemAudioEnabled: boolean;
   hasSystemAudioTrack: boolean;
@@ -27,6 +29,7 @@ interface TransportBarProps {
   onStopRecording: () => void;
   onShareScreen: () => void;
   onToggleCamera: () => void;
+  onToggleFloatingCamera: () => void;
   onToggleMic: () => void;
   onToggleSystemAudio: () => void;
 }
@@ -36,6 +39,7 @@ export function TransportBar({
   elapsedMs,
   hasScreenStream,
   cameraEnabled,
+  isFloatingOpen,
   micEnabled,
   systemAudioEnabled,
   hasSystemAudioTrack,
@@ -44,6 +48,7 @@ export function TransportBar({
   onStopRecording,
   onShareScreen,
   onToggleCamera,
+  onToggleFloatingCamera,
   onToggleMic,
   onToggleSystemAudio,
 }: TransportBarProps) {
@@ -87,6 +92,25 @@ export function TransportBar({
             <VideoOff className="w-4 h-4" aria-hidden="true" />
           )}
           <span className="hidden sm:inline">Cámara</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onToggleFloatingCamera}
+          title={
+            isFloatingOpen
+              ? 'Cerrar ventana flotante de cámara'
+              : 'Mantener cámara visible sobre otras ventanas y pestañas'
+          }
+          aria-label="Alternar cámara flotante"
+          className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+            isFloatingOpen
+              ? 'bg-[#E5484D]/20 text-[#FCA5A5] hover:bg-[#E5484D]/30'
+              : 'text-[#94A3B8] hover:text-[#F1F5F9] hover:bg-white/[0.06]'
+          }`}
+        >
+          <PictureInPicture2 className="w-4 h-4" aria-hidden="true" />
+          <span className="hidden md:inline">Flotante</span>
         </button>
 
         <button

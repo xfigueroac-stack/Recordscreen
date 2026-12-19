@@ -1,4 +1,4 @@
-import { ExternalLink, FlipHorizontal2, RefreshCw } from 'lucide-react';
+import { ExternalLink, FlipHorizontal2, PictureInPicture2, RefreshCw } from 'lucide-react';
 import {
   BORDER_COLOR_SWATCHES,
   type CameraAspectRatio,
@@ -19,8 +19,11 @@ interface CameraPanelProps {
   cameras: DeviceOption[];
   cameraStatus: MediaStatus;
   cameraError: StudioNotice | null;
+  isFloatingOpen: boolean;
+  floatingError: string | null;
   onChange: (patch: Partial<CameraConfig>) => void;
   onRetryCamera: () => void;
+  onToggleFloatingCamera: () => void;
 }
 
 const SHAPE_OPTIONS: Array<{ id: CameraMaskShape; label: string }> = [
@@ -93,8 +96,11 @@ export function CameraPanel({
   cameras,
   cameraStatus,
   cameraError,
+  isFloatingOpen,
+  floatingError,
   onChange,
   onRetryCamera,
+  onToggleFloatingCamera,
 }: CameraPanelProps) {
   const isPolygon = config.shape !== 'circle' && config.shape !== 'rounded';
 
@@ -168,6 +174,43 @@ export function CameraPanel({
           </span>
           <span className="font-mono text-[11px]">{config.mirror ? 'Sí' : 'No'}</span>
         </button>
+
+        {/* Always-on-top Floating Camera controls */}
+        <div className="space-y-2 pt-2 border-t border-white/[0.06]">
+          <button
+            type="button"
+            disabled={!config.enabled}
+            onClick={() => onChange({ floatingOnRecord: !config.floatingOnRecord })}
+            className="w-full flex items-center justify-between py-1 text-xs text-[#CBD5E1] cursor-pointer disabled:opacity-45"
+          >
+            <span>Flotante automática al grabar</span>
+            <span className="font-mono text-[11px] text-[#94A3B8]">
+              {config.floatingOnRecord ? 'Sí' : 'No'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={!config.enabled}
+            onClick={onToggleFloatingCamera}
+            className={`w-full inline-flex items-center justify-center gap-2 py-2 px-3 rounded-md border text-xs font-medium transition-colors cursor-pointer disabled:opacity-45 ${
+              isFloatingOpen
+                ? 'bg-[#E5484D]/15 border-[#E5484D]/45 text-[#FCA5A5] hover:bg-[#E5484D]/25'
+                : 'bg-white/[0.06] border-white/[0.1] text-[#F1F5F9] hover:bg-white/[0.12]'
+            }`}
+          >
+            <PictureInPicture2 className="w-3.5 h-3.5" aria-hidden="true" />
+            {isFloatingOpen ? 'Cerrar ventana flotante' : 'Abrir ventana flotante'}
+          </button>
+
+          <p className="text-[11px] text-[#94A3B8] leading-relaxed">
+            Mantiene tu cámara visible sobre otras pestañas y ventanas mientras grabas.
+          </p>
+
+          {floatingError && (
+            <p className="text-[11px] text-[#FDE68A] leading-relaxed">{floatingError}</p>
+          )}
+        </div>
 
         {config.enabled && (cameraError || cameraStatus === 'error') && (
           <div className="rounded-md bg-[#E5A00D]/10 border border-[#E5A00D]/30 p-3 space-y-2.5 text-xs text-[#FDE68A]">

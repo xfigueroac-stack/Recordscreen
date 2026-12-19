@@ -61,6 +61,7 @@ export interface CameraConfig {
   borderWidth: number; // 0..12 px at 1080p scale
   borderColor: string;
   shadow: boolean;
+  floatingOnRecord: boolean;
 }
 
 export interface AudioConfig {
@@ -139,6 +140,7 @@ export const DEFAULT_CAMERA_CONFIG: CameraConfig = {
   borderWidth: 3,
   borderColor: '#FFFFFF',
   shadow: true,
+  floatingOnRecord: true,
 };
 
 export const DEFAULT_AUDIO_CONFIG: AudioConfig = {
