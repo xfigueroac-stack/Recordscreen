@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Monitor, Maximize2, Crop, MoveDiagonal2, X } from 'lucide-react';
+import { AppWindow, Monitor, Maximize2, Crop, MoveDiagonal2, X } from 'lucide-react';
 import type {
   CameraConfig,
   CropRegion,
@@ -345,10 +345,10 @@ export function StagePreview({
                   Elige qué deseas grabar
                 </h2>
                 <p className="text-sm text-[#94A3B8]">
-                  Selecciona pantalla completa, una ventana o un área personalizada. Puedes ajustar y mover tu cámara desde ahora.
+                  Selecciona pantalla completa, una ventana, una pestaña con audio o un área personalizada.
                 </p>
               </div>
-              <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <div className="flex flex-wrap items-center justify-center gap-2">
                 <button
                   type="button"
                   onClick={() => onShareScreen('screen')}
@@ -356,6 +356,14 @@ export function StagePreview({
                 >
                   <Monitor className="w-4 h-4" aria-hidden="true" />
                   Pantalla completa
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onShareScreen('tab')}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-white/[0.08] border border-white/[0.12] text-[#F1F5F9] text-xs font-medium hover:bg-white/[0.14] transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <AppWindow className="w-4 h-4" aria-hidden="true" />
+                  Pestaña (con audio)
                 </button>
                 <button
                   type="button"

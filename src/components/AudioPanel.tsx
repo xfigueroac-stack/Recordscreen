@@ -1,5 +1,5 @@
-import { ExternalLink, Mic, MicOff, RefreshCw, Volume2, VolumeX } from 'lucide-react';
-import type { AudioConfig, DeviceOption } from '../types/studio';
+import { AppWindow, ExternalLink, Mic, MicOff, MonitorUp, RefreshCw, Volume2, VolumeX } from 'lucide-react';
+import type { AudioConfig, CaptureMode, DeviceOption } from '../types/studio';
 import type { MediaStatus, StudioNotice } from '../hooks/useScreenRecorder';
 
 interface AudioPanelProps {
@@ -13,6 +13,7 @@ interface AudioPanelProps {
   micError: StudioNotice | null;
   onChange: (patch: Partial<AudioConfig>) => void;
   onRetryMic: () => void;
+  onShareWithAudio: (mode: CaptureMode) => void;
 }
 
 function LevelMeter({ level, active }: { level: number; active: boolean }) {
@@ -40,6 +41,7 @@ export function AudioPanel({
   micError,
   onChange,
   onRetryMic,
+  onShareWithAudio,
 }: AudioPanelProps) {
   return (
     <div className="space-y-6">
@@ -213,11 +215,35 @@ export function AudioPanel({
           />
         </div>
 
-        <p className="text-[11px] text-[#94A3B8] leading-relaxed">
-          {hasSystemAudioTrack
-            ? 'El audio del equipo se está mezclando en vivo junto con tu micrófono.'
-            : 'Para incluir sonidos del sistema o pestañas, marca la casilla "Compartir también audio del sistema" cuando el navegador te pida elegir la pantalla.'}
-        </p>
+        {hasSystemAudioTrack ? (
+          <p className="text-[11px] text-[#86EFAC] leading-relaxed">
+            El audio del equipo se está mezclando en vivo junto con tu micrófono.
+          </p>
+        ) : (
+          <div className="space-y-2.5 pt-1">
+            <p className="text-[11px] text-[#94A3B8] leading-relaxed">
+              No hay pista de audio del equipo activa. Elige una pantalla completa o pestaña y activa la casilla de audio del navegador:
+            </p>
+            <div className="grid grid-cols-1 gap-1.5">
+              <button
+                type="button"
+                onClick={() => onShareWithAudio('screen')}
+                className="w-full inline-flex items-center justify-center gap-2 py-2 px-3 rounded-md bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.1] text-xs font-medium text-[#F1F5F9] transition-colors cursor-pointer"
+              >
+                <MonitorUp className="w-3.5 h-3.5" aria-hidden="true" />
+                Elegir pantalla con audio
+              </button>
+              <button
+                type="button"
+                onClick={() => onShareWithAudio('tab')}
+                className="w-full inline-flex items-center justify-center gap-2 py-2 px-3 rounded-md bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-medium text-[#E2E8F0] transition-colors cursor-pointer"
+              >
+                <AppWindow className="w-3.5 h-3.5" aria-hidden="true" />
+                Elegir pestaña con audio
+              </button>
+            </div>
+          </div>
+        )}
       </section>
     </div>
   );

@@ -292,7 +292,25 @@ export default function App() {
             )}
             <span>{recorder.notice.message}</span>
           </span>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {recorder.notice.needsAudioReshare && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleShareScreen('screen')}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#F1F5F9] text-[#0E1014] hover:bg-white text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Reelegir pantalla
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleShareScreen('tab')}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-white/15 text-[#F1F5F9] hover:bg-white/25 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Compartir pestaña
+                </button>
+              </>
+            )}
             {recorder.notice.needsNewTab && (
               <a
                 href={window.location.href}
@@ -428,6 +446,7 @@ export default function App() {
                   micError={recorder.micError}
                   onChange={updateAudio}
                   onRetryMic={() => void recorder.retryMic()}
+                  onShareWithAudio={(mode) => void handleShareScreen(mode)}
                 />
               )}
             </div>

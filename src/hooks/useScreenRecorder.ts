@@ -16,6 +16,7 @@ export interface StudioNotice {
   type: 'error' | 'warning' | 'info';
   message: string;
   needsNewTab?: boolean;
+  needsAudioReshare?: boolean;
 }
 
 interface UseScreenRecorderOptions {
@@ -314,7 +315,7 @@ export function useScreenRecorder({
     }
   }, [screenStream]);
 
-  // Progressive fallback getDisplayMedia call so all browsers & surfaces work reliably
+  // Progressive fallback getDisplayMedia call with explicit systemAudio hint for Chrome/Edge
   const requestScreenShare = useCallback(
     async (modeOverride?: CaptureMode): Promise<MediaStream | null> => {
       if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getDisplayMedia) {
@@ -331,19 +332,48 @@ export function useScreenRecorder({
 
       const mode = modeOverride ?? sourceRef.current.mode;
       const displaySurface =
-        mode === 'window' ? 'window' : mode === 'screen' ? 'monitor' : undefined;
+        mode === 'window'
+          ? 'window'
+          : mode === 'tab'
+            ? 'browser'
+            : mode === 'screen'
+              ? 'monitor'
+              : undefined;
+
+      const videoConstraint: MediaTrackConstraints = displaySurface
+        ? ({
+            displaySurface,
+            frameRate: { ideal: sourceRef.current.fps },
+          } as MediaTrackConstraints)
+        : { frameRate: { ideal: sourceRef.current.fps } };
 
       const attempts: DisplayMediaStreamOptions[] = [
+        // 1. Modern Chrome/Edge: explicitly request system audio toggle & keep local playback audible
         {
-          video: displaySurface
-            ? ({
-                displaySurface,
-                frameRate: { ideal: sourceRef.current.fps },
-              } as MediaTrackConstraints)
-            : { frameRate: { ideal: sourceRef.current.fps } },
-          audio: true,
+          video: videoConstraint,
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+            suppressLocalAudioPlayback: false,
+          } as MediaTrackConstraints,
+          systemAudio: 'include',
+          surfaceSwitching: 'include',
+          selfBrowserSurface: 'exclude',
+          monitorTypeSurfaces: 'include',
+        } as DisplayMediaStreamOptions,
+        // 2. Standard cross-browser audio + surface hint
+        {
+          video: videoConstraint,
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+          },
         },
+        // 3. Minimal universal with audio
         { video: true, audio: true },
+        // 4. Last-resort video only
         { video: true, audio: false },
       ];
 
@@ -357,7 +387,6 @@ export function useScreenRecorder({
         } catch (err) {
           lastErr = err;
           const domErr = err as DOMException | undefined;
-          // If the user explicitly denied/cancelled or policy blocked display-capture, stop retrying immediately
           if (
             isPolicyError(err) ||
             domErr?.name === 'NotAllowedError' ||
@@ -383,23 +412,32 @@ export function useScreenRecorder({
         return null;
       }
 
+      // Immediately resume AudioContext inside user gesture so system VU meter reacts live
+      void resumeAudioContext();
+
       setScreenError(null);
       setScreenStream((prev) => {
         if (prev) prev.getTracks().forEach((t) => t.stop());
         return stream;
       });
 
-      const trackSettings = stream.getVideoTracks()[0]?.getSettings();
+      const videoTrack = stream.getVideoTracks()[0];
+      const trackSettings = videoTrack?.getSettings() as
+        | (MediaTrackSettings & { displaySurface?: string })
+        | undefined;
       if (trackSettings?.width && trackSettings?.height) {
         setScreenSize({ width: trackSettings.width, height: trackSettings.height });
       }
 
       const hasAudio = stream.getAudioTracks().length > 0;
       if (!hasAudio) {
+        const pickedWindow = trackSettings?.displaySurface === 'window' || mode === 'window';
         setNotice({
-          type: 'info',
-          message:
-            'Pantalla compartida sin audio del equipo. Si deseas grabarlo, vuelve a elegir la fuente y marca "Compartir audio del sistema" (en Chrome/Edge se soporta en pantalla completa y pestañas).',
+          type: 'warning',
+          needsAudioReshare: true,
+          message: pickedWindow
+            ? 'Compartiste una ventana sin audio del equipo (los navegadores no capturan audio de ventanas individuales). Usa "Pantalla completa" o "Pestaña" para grabar el audio.'
+            : 'No se incluyó audio del equipo. Vuelve a elegir la fuente y activa la casilla "Compartir audio del sistema" (en Chrome/Edge/macOS funciona de forma más fiable en "Pestaña" o "Pantalla completa").',
         });
       } else {
         setNotice(null);
@@ -408,7 +446,7 @@ export function useScreenRecorder({
       void onDevicesRefresh();
       return stream;
     },
-    [onDevicesRefresh]
+    [onDevicesRefresh, resumeAudioContext]
   );
 
   // Camera stream helper with stale-deviceId fallback

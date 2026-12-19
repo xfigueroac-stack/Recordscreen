@@ -1,4 +1,4 @@
-export type CaptureMode = 'screen' | 'window' | 'region';
+export type CaptureMode = 'screen' | 'window' | 'tab' | 'region';
 
 export type RecordingState = 'idle' | 'countdown' | 'recording' | 'paused' | 'stopping';
 

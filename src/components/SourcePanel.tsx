@@ -1,4 +1,4 @@
-import { Crop, ExternalLink, Maximize2, Monitor, MonitorUp, RotateCcw } from 'lucide-react';
+import { AppWindow, Crop, ExternalLink, Maximize2, Monitor, MonitorUp, RotateCcw } from 'lucide-react';
 import type {
   CaptureMode,
   CountdownOption,
@@ -22,6 +22,7 @@ interface SourcePanelProps {
 const MODES: Array<{ id: CaptureMode; label: string; desc: string; icon: typeof Monitor }> = [
   { id: 'screen', label: 'Pantalla', desc: 'Todo el monitor', icon: Monitor },
   { id: 'window', label: 'Ventana', desc: 'Una app específica', icon: Maximize2 },
+  { id: 'tab', label: 'Pestaña', desc: 'Audio directo', icon: AppWindow },
   { id: 'region', label: 'Área', desc: 'Recorte libre', icon: Crop },
 ];
 
@@ -96,7 +97,7 @@ export function SourcePanel({
             <span className="text-[11px] text-[#94A3B8]">Fijo al grabar</span>
           )}
         </div>
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-1.5">
           {MODES.map((m) => {
             const Icon = m.icon;
             const active = config.mode === m.id;
