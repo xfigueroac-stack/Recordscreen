@@ -22,6 +22,7 @@ import {
   sanitizeFilename,
   triggerBlobDownload,
 } from '../utils/formatters';
+import { transcodeInBrowser, type TranscodeProgress } from '../utils/browserTranscode';
 
 interface RecordingsViewProps {
   recordings: StudioRecording[];
@@ -53,23 +54,15 @@ export function RecordingsView({
   const [gifWidth, setGifWidth] = useState(720);
 
   const [isConverting, setIsConverting] = useState(false);
+  const [progress, setProgress] = useState<TranscodeProgress | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportSuccess, setExportSuccess] = useState<string | null>(null);
 
   useEffect(() => {
     setExportError(null);
     setExportSuccess(null);
+    setProgress(null);
   }, [activeRecording?.id, exportFormat]);
-
-  useEffect(() => {
-    if (
-      activeRecording &&
-      !capabilities.serverTranscode &&
-      !capabilities.formats.includes(exportFormat)
-    ) {
-      setExportFormat(activeRecording.nativeExt);
-    }
-  }, [activeRecording, capabilities.formats, capabilities.serverTranscode, exportFormat]);
 
   if (recordings.length === 0) {
     return (
@@ -107,52 +100,71 @@ export function RecordingsView({
     if (!activeRecording) return;
     setExportError(null);
     setExportSuccess(null);
+    setProgress(null);
 
-    // If requested format already matches native recording container & high quality webm/mp4,
-    // allow instant local download without round-trip when server transcode isn't requested for re-encoding.
+    // If requested format already matches native recording container at high quality,
+    // download immediately with zero re-encoding wait.
     if (exportFormat === activeRecording.nativeExt && exportQuality === 'high') {
       handleDownloadOriginal();
       setExportSuccess(`Descargado como ${exportFormat.toUpperCase()} original.`);
       return;
     }
 
-    if (!capabilities.serverTranscode) {
-      setExportError(
-        `El conversor del servidor no está disponible. Puedes descargar la versión original en ${activeRecording.nativeExt.toUpperCase()}.`
-      );
-      return;
-    }
-
     setIsConverting(true);
     try {
-      const params = new URLSearchParams({
-        format: exportFormat,
-        quality: exportQuality,
-        inputExt: activeRecording.nativeExt,
-        gifFps: String(gifFps),
-        gifWidth: String(gifWidth),
-      });
+      let convertedBlob: Blob | null = null;
 
-      const response = await fetch(`./api/convert?${params.toString()}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': activeRecording.mimeType || 'application/octet-stream',
-        },
-        body: activeRecording.blob,
-      });
-
-      if (!response.ok) {
-        let errMessage = 'No se pudo convertir el video.';
+      // 1. Prefer server FFmpeg when available (faster native encoding)
+      if (capabilities.serverTranscode) {
         try {
-          const data = (await response.json()) as { error?: string };
-          if (data?.error) errMessage = data.error;
+          setProgress({
+            phase: 'converting',
+            percent: 15,
+            message: `Convirtiendo a ${exportFormat.toUpperCase()} en el servidor...`,
+          });
+
+          const params = new URLSearchParams({
+            format: exportFormat,
+            quality: exportQuality,
+            inputExt: activeRecording.nativeExt,
+            gifFps: String(gifFps),
+            gifWidth: String(gifWidth),
+          });
+
+          const response = await fetch(`./api/convert?${params.toString()}`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': activeRecording.mimeType || 'application/octet-stream',
+            },
+            body: activeRecording.blob,
+          });
+
+          if (response.ok) {
+            const ct = response.headers.get('content-type') || '';
+            if (!ct.includes('text/html')) {
+              convertedBlob = await response.blob();
+            }
+          }
         } catch {
-          // Keep default error
+          // Fall through cleanly to client-side FFmpeg WASM
+          convertedBlob = null;
         }
-        throw new Error(errMessage);
       }
 
-      const convertedBlob = await response.blob();
+      // 2. Client-side FFmpeg WebAssembly (works on GitHub Pages & static hosting without a server)
+      if (!convertedBlob) {
+        convertedBlob = await transcodeInBrowser({
+          blob: activeRecording.blob,
+          inputExt: activeRecording.nativeExt,
+          format: exportFormat,
+          quality: exportQuality,
+          hasAudio: activeRecording.hasAudio,
+          gifFps,
+          gifWidth,
+          onProgress: (p) => setProgress(p),
+        });
+      }
+
       const filename = `${sanitizeFilename(activeRecording.name)}.${exportFormat}`;
       triggerBlobDownload(convertedBlob, filename);
       setExportSuccess(
@@ -162,6 +174,7 @@ export function RecordingsView({
       setExportError(err instanceof Error ? err.message : 'Error al exportar el archivo.');
     } finally {
       setIsConverting(false);
+      setProgress(null);
     }
   };
 
@@ -284,7 +297,7 @@ export function RecordingsView({
                 <p className="text-xs text-[#94A3B8]">
                   {capabilities.serverTranscode
                     ? 'Convierte y descarga directamente en el formato que necesites.'
-                    : `En este alojamiento estático se descarga directamente en el formato nativo del navegador (${activeRecording.nativeExt.toUpperCase()}). Para convertir a MP4/MOV/MKV/AVI/GIF ejecuta el servidor incluido.`}
+                    : 'Convierte y descarga MP4, MOV, AVI, MKV, WebM o GIF directamente en tu navegador (la primera conversión descarga el motor FFmpeg).'}
                 </p>
               </div>
 
@@ -293,13 +306,12 @@ export function RecordingsView({
                 <div className="grid grid-cols-2 gap-1.5">
                   {FORMAT_ORDER.map((fmt) => {
                     const meta = EXPORT_FORMAT_META[fmt];
-                    const available = capabilities.formats.includes(fmt) || fmt === activeRecording.nativeExt;
                     const active = exportFormat === fmt;
                     return (
                       <button
                         key={fmt}
                         type="button"
-                        disabled={!available || isConverting}
+                        disabled={isConverting}
                         onClick={() => setExportFormat(fmt)}
                         className={`p-2.5 rounded-md border text-left transition-colors cursor-pointer disabled:opacity-35 ${
                           active
@@ -387,7 +399,9 @@ export function RecordingsView({
                 {isConverting ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                    Convirtiendo a {exportFormat.toUpperCase()}...
+                    {progress?.phase === 'loading'
+                      ? 'Cargando conversor...'
+                      : `Convirtiendo a ${exportFormat.toUpperCase()}...`}
                   </>
                 ) : (
                   <>
@@ -396,6 +410,21 @@ export function RecordingsView({
                   </>
                 )}
               </button>
+
+              {isConverting && progress && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
+                    <span className="truncate">{progress.message}</span>
+                    <span className="font-mono tabular-nums shrink-0 ml-2">{progress.percent}%</span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-white/[0.08] overflow-hidden">
+                    <div
+                      className="h-full bg-[#E5484D] transition-[width] duration-150 rounded-full"
+                      style={{ width: `${Math.max(4, Math.min(100, progress.percent))}%` }}
+                    />
+                  </div>
+                </div>
+              )}
 
               {exportError && (
                 <div className="flex items-start gap-2 text-xs text-[#FCA5A5] bg-[#E5484D]/10 border border-[#E5484D]/25 rounded-md p-3">

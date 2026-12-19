@@ -53,7 +53,7 @@ export default function App() {
     saveStudioPreferences(cameraConfig, audioConfig, sourceConfig);
   }, [cameraConfig, audioConfig, sourceConfig]);
 
-  // Fetch server transcode capabilities on boot
+  // Fetch server transcode capabilities on boot (all formats work in-browser on static hosts like GitHub Pages)
   useEffect(() => {
     let active = true;
     fetch('./api/capabilities')
@@ -70,7 +70,7 @@ export default function App() {
         } else {
           setCapabilities({
             serverTranscode: false,
-            formats: ['webm'],
+            formats: ['mp4', 'webm', 'mov', 'mkv', 'avi', 'gif'],
             maxUploadBytes: 0,
           });
         }
@@ -79,7 +79,7 @@ export default function App() {
         if (active) {
           setCapabilities({
             serverTranscode: false,
-            formats: ['webm'],
+            formats: ['mp4', 'webm', 'mov', 'mkv', 'avi', 'gif'],
             maxUploadBytes: 0,
           });
         }
