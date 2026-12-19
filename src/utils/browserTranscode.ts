@@ -25,6 +25,10 @@ const MIME_BY_FORMAT: Record<ExportFormat, string> = {
 let ffmpegInstance: FFmpeg | null = null;
 let ffmpegLoadingPromise: Promise<FFmpeg> | null = null;
 
+export function isBrowserTranscoderLoaded(): boolean {
+  return Boolean(ffmpegInstance && ffmpegInstance.loaded);
+}
+
 async function getFFmpeg(onProgress?: (p: TranscodeProgress) => void): Promise<FFmpeg> {
   if (ffmpegInstance && ffmpegInstance.loaded) {
     return ffmpegInstance;

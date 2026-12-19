@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Download,
   Film,
   Loader2,
   Trash2,
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
+  Clock,
   ArrowLeft,
 } from 'lucide-react';
 import {
@@ -22,7 +24,11 @@ import {
   sanitizeFilename,
   triggerBlobDownload,
 } from '../utils/formatters';
-import { transcodeInBrowser, type TranscodeProgress } from '../utils/browserTranscode';
+import {
+  isBrowserTranscoderLoaded,
+  transcodeInBrowser,
+  type TranscodeProgress,
+} from '../utils/browserTranscode';
 
 interface RecordingsViewProps {
   recordings: StudioRecording[];
@@ -34,7 +40,49 @@ interface RecordingsViewProps {
   onGoToStudio: () => void;
 }
 
-const FORMAT_ORDER: ExportFormat[] = ['mp4', 'webm', 'mov', 'mkv', 'avi', 'gif'];
+const FORMAT_ORDER: ExportFormat[] = ['webm', 'mp4', 'mov', 'mkv', 'avi', 'gif'];
+
+function formatShortTime(totalSec: number): string {
+  const s = Math.max(1, Math.round(totalSec));
+  if (s < 60) return `${s} seg`;
+  const min = Math.floor(s / 60);
+  const rem = s % 60;
+  if (rem === 0) return `${min} min`;
+  return `${min} min ${rem} seg`;
+}
+
+function estimateConversionRange(
+  recording: StudioRecording,
+  format: ExportFormat,
+  quality: ExportQuality,
+  serverTranscode: boolean
+): { label: string; includesEngineDownload: boolean } {
+  const seconds = Math.max(1, recording.durationMs / 1000);
+  const pixels = recording.width * recording.height;
+  const pixelFactor =
+    pixels > 1920 * 1080 ? 1.6 : pixels >= 1920 * 1080 ? 1.0 : pixels >= 1280 * 720 ? 0.55 : 0.35;
+
+  const formatFactor =
+    format === 'gif' ? 1.6 : format === 'webm' ? 1.4 : format === 'avi' ? 0.9 : 1.1;
+
+  const qualityFactor = quality === 'high' ? 1.2 : quality === 'medium' ? 1.0 : 0.85;
+  const engineFactor = serverTranscode ? 0.35 : 1.85;
+
+  const base = seconds * pixelFactor * formatFactor * qualityFactor * engineFactor;
+  let minSec = Math.max(3, Math.round(base * 0.7));
+  let maxSec = Math.max(minSec + 5, Math.round(base * 1.45));
+
+  const includesEngineDownload = !serverTranscode && !isBrowserTranscoderLoaded();
+  if (includesEngineDownload) {
+    minSec += 10;
+    maxSec += 25;
+  }
+
+  return {
+    label: `~${formatShortTime(minSec)} a ${formatShortTime(maxSec)}`,
+    includesEngineDownload,
+  };
+}
 
 export function RecordingsView({
   recordings,
@@ -48,7 +96,9 @@ export function RecordingsView({
   const activeRecording =
     recordings.find((r) => r.id === selectedId) || recordings[0] || null;
 
-  const [exportFormat, setExportFormat] = useState<ExportFormat>('mp4');
+  const [exportFormat, setExportFormat] = useState<ExportFormat>(
+    () => activeRecording?.nativeExt || 'webm'
+  );
   const [exportQuality, setExportQuality] = useState<ExportQuality>('high');
   const [gifFps, setGifFps] = useState(12);
   const [gifWidth, setGifWidth] = useState(720);
@@ -58,11 +108,41 @@ export function RecordingsView({
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportSuccess, setExportSuccess] = useState<string | null>(null);
 
+  // Always default to the exact recorded native format when switching recordings
+  useEffect(() => {
+    if (activeRecording) {
+      setExportFormat(activeRecording.nativeExt);
+      setExportQuality('high');
+    }
+  }, [activeRecording?.id, activeRecording?.nativeExt]);
+
   useEffect(() => {
     setExportError(null);
     setExportSuccess(null);
     setProgress(null);
   }, [activeRecording?.id, exportFormat]);
+
+  const orderedFormats = useMemo(() => {
+    if (!activeRecording) return FORMAT_ORDER;
+    return [
+      activeRecording.nativeExt,
+      ...FORMAT_ORDER.filter((f) => f !== activeRecording.nativeExt),
+    ];
+  }, [activeRecording]);
+
+  const isInstantDownload = Boolean(
+    activeRecording && exportFormat === activeRecording.nativeExt && exportQuality === 'high'
+  );
+
+  const etaInfo = useMemo(() => {
+    if (!activeRecording || isInstantDownload) return null;
+    return estimateConversionRange(
+      activeRecording,
+      exportFormat,
+      exportQuality,
+      capabilities.serverTranscode
+    );
+  }, [activeRecording, capabilities.serverTranscode, exportFormat, exportQuality, isInstantDownload]);
 
   if (recordings.length === 0) {
     return (
@@ -293,19 +373,22 @@ export function RecordingsView({
             {/* Export Panel */}
             <div className="space-y-5 lg:border-l lg:border-white/[0.08] lg:pl-7">
               <div className="space-y-1">
-                <h3 className="text-sm font-semibold text-[#F1F5F9]">Exportar video</h3>
+                <h3 className="text-sm font-semibold text-[#F1F5F9]">Descargar o convertir</h3>
                 <p className="text-xs text-[#94A3B8]">
-                  {capabilities.serverTranscode
-                    ? 'Convierte y descarga directamente en el formato que necesites.'
-                    : 'Convierte y descarga MP4, MOV, AVI, MKV, WebM o GIF directamente en tu navegador (la primera conversión descarga el motor FFmpeg).'}
+                  Por defecto se descarga al instante en{' '}
+                  <span className="text-[#F1F5F9] font-medium">
+                    {activeRecording.nativeExt.toUpperCase()}
+                  </span>{' '}
+                  (el formato en que se grabó). Elegir otro formato requiere conversión.
                 </p>
               </div>
 
               <div className="space-y-2">
                 <span className="text-xs text-[#94A3B8]">Formato de salida</span>
                 <div className="grid grid-cols-2 gap-1.5">
-                  {FORMAT_ORDER.map((fmt) => {
+                  {orderedFormats.map((fmt) => {
                     const meta = EXPORT_FORMAT_META[fmt];
+                    const isNative = fmt === activeRecording.nativeExt;
                     const active = exportFormat === fmt;
                     return (
                       <button
@@ -319,9 +402,16 @@ export function RecordingsView({
                             : 'bg-white/[0.02] border-white/[0.08] text-[#94A3B8] hover:text-[#E2E8F0] hover:bg-white/[0.05]'
                         }`}
                       >
-                        <div className="text-xs font-semibold text-[#F1F5F9]">{meta.label}</div>
+                        <div className="flex items-baseline justify-between gap-1">
+                          <span className="text-xs font-semibold text-[#F1F5F9]">{meta.label}</span>
+                          {isNative && (
+                            <span className="text-[10px] text-[#86EFAC] whitespace-nowrap">
+                              Instantáneo
+                            </span>
+                          )}
+                        </div>
                         <div className="text-[11px] text-[#94A3B8] mt-0.5 truncate">
-                          {meta.subtitle}
+                          {isNative ? 'Formato grabado · sin espera' : meta.subtitle}
                         </div>
                       </button>
                     );
@@ -330,13 +420,18 @@ export function RecordingsView({
               </div>
 
               <div className="space-y-2">
-                <span className="text-xs text-[#94A3B8]">Calidad de compresión</span>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-[#94A3B8]">Calidad de salida</span>
+                  {exportFormat === activeRecording.nativeExt && exportQuality === 'high' && (
+                    <span className="text-[11px] text-[#64748B]">Sin recompresión</span>
+                  )}
+                </div>
                 <div className="grid grid-cols-3 gap-1 p-1 rounded-md bg-white/[0.04]">
                   {(
                     [
                       { id: 'compact', label: 'Compacta' },
                       { id: 'medium', label: 'Media' },
-                      { id: 'high', label: 'Alta' },
+                      { id: 'high', label: 'Original' },
                     ] as Array<{ id: ExportQuality; label: string }>
                   ).map((q) => (
                     <button
@@ -390,6 +485,40 @@ export function RecordingsView({
                 </div>
               )}
 
+              {/* Clear warning + estimated time whenever converting */}
+              {!isInstantDownload && etaInfo && (
+                <div className="rounded-md bg-[#E5A00D]/10 border border-[#E5A00D]/30 p-3 space-y-1.5 text-xs text-[#FDE68A]">
+                  <div className="flex items-center gap-1.5 font-semibold">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Este formato requiere conversión</span>
+                  </div>
+                  <p className="text-[#FDE68A]/90 leading-relaxed flex items-start gap-1.5">
+                    <Clock className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>
+                      Tiempo estimado:{' '}
+                      <strong className="font-mono tabular-nums text-white">{etaInfo.label}</strong>
+                      {etaInfo.includesEngineDownload
+                        ? ' (incluye la descarga única del motor FFmpeg en el navegador).'
+                        : '.'}
+                    </span>
+                  </p>
+                  <p className="text-[11px] text-[#FDE68A]/75 leading-relaxed">
+                    Si lo prefieres al instante, selecciona{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExportFormat(activeRecording.nativeExt);
+                        setExportQuality('high');
+                      }}
+                      className="underline text-white cursor-pointer"
+                    >
+                      {activeRecording.nativeExt.toUpperCase()} original
+                    </button>
+                    .
+                  </p>
+                </div>
+              )}
+
               <button
                 type="button"
                 disabled={isConverting}
@@ -403,10 +532,15 @@ export function RecordingsView({
                       ? 'Cargando conversor...'
                       : `Convirtiendo a ${exportFormat.toUpperCase()}...`}
                   </>
+                ) : isInstantDownload ? (
+                  <>
+                    <Download className="w-4 h-4" aria-hidden="true" />
+                    Descargar {activeRecording.nativeExt.toUpperCase()} (instantáneo)
+                  </>
                 ) : (
                   <>
                     <Download className="w-4 h-4" aria-hidden="true" />
-                    Exportar {exportFormat.toUpperCase()}
+                    Convertir y descargar {exportFormat.toUpperCase()}
                   </>
                 )}
               </button>
